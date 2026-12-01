@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+prototype
+docs
+prompts
+e2e
+.github
+.git
+test-results
+playwright-report
+*.md
+.env
+.env.*
+!.env.example

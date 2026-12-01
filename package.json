@@ -14,11 +14,12 @@
     "lint:fix": "biome check --write .",
     "typecheck": "pnpm build:core && pnpm -r typecheck",
     "test:unit": "pnpm build:core && pnpm -r --filter \"!@pulse/e2e\" test",
-    "test:e2e": "pnpm build && pnpm --filter @pulse/e2e test",
+    "test:e2e": "pnpm build && pnpm migrate && pnpm --filter @pulse/e2e test",
     "test": "pnpm test:unit && pnpm test:e2e",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down -v",
-    "build:core": "pnpm --filter @pulse/core build"
+    "build:core": "pnpm --filter @pulse/core build",
+    "migrate": "DATABASE_URL=\"${DATABASE_URL:-postgres://pulse:pulse@localhost:5434/pulse}\" pnpm --filter @pulse/api migrate:dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",

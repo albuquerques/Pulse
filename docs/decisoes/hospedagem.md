@@ -1,17 +1,17 @@
 # Hospedagem do Pulse
 
-**Status: aprovada pelo Ricardo em 01/12/2026, com ajustes.** Nenhuma conta foi criada e nada foi
-publicado ainda — o deploy é pendência do T1 e depende das contas. Pesquisa de preços de
-26/11/2026, custos revisados em 01/12/2026.
+**Status: no ar desde 01/12/2026.** App `pulse-ricardo` na org `personal`, uma máquina em `gru`,
+Postgres no Neon Free em `aws-sa-east-1`. Pesquisa de preços de 26/11/2026, custo confirmado no
+deploy de 01/12/2026.
 
-**Decisão: Fly.io servindo a interface pelo próprio processo da API, com o Postgres no Neon Free.**
-
-| Ajuste aprovado | Valor |
+| Em produção | Valor |
 | --- | --- |
+| URL | https://pulse-ricardo.fly.dev |
 | Região do Fly | `gru` (São Paulo) |
-| Máquinas | **1, sempre ligada** (`min_machines_running = 1`) |
+| Máquinas | **1**, `shared-cpu-1x` 256 MB, `auto_stop_machines = "off"`, `min_machines_running = 1` |
 | Região do Neon | `aws-sa-east-1` (São Paulo) |
-| Custo esperado | **US$ 2 a 3 por mês** |
+| Migrações | `release_command = "node dist/migrate.js"`, pelo endpoint direto |
+| Custo medido | **US$ 2,19/mês** |
 
 A máquina fica sempre ligada de propósito: o agendador do Web Push (RF19 e RF02) roda dentro do
 processo da API, e uma máquina que dorme não dispara lembrete na hora. Isso troca o auto-stop por
@@ -82,26 +82,39 @@ atende um lembrete com horário configurável.
 
 ## Custo real
 
-Orçado **sem contar cota grátis**: o Fly tirou a cota permanente das contas novas em 2024, e
-embora a página de preços volte a anunciar um plano Free com US$ 5 de uso por mês a partir de
-23/11/2026, é recente e não dá para contar com ele. Então o número abaixo assume conta pagante
-desde o primeiro dia. Se a cota valer para a conta nova, a fatura cai — é upside, não premissa.
+Conferido no app já publicado, não estimado. Orçado **sem contar cota grátis**: o Fly tirou a cota
+permanente das contas novas em 2024 e o plano Free anunciado em 23/11/2026 é recente demais para se
+apoiar nele. Se ele valer para esta conta, a fatura cai — é upside, não premissa.
 
-| Item | Preço | No MVP |
-| --- | --- | --- |
-| `shared-cpu-1x`, 256 MB, sempre ligada | US$ 2,19/mês | US$ 2,19 |
-| Transferência de saída, América do Sul | US$ 0,04/GB (entrada é grátis) | centavos: um usuário e eventos de poucos KB |
-| IPv4 compartilhado | grátis | US$ 0 — o dedicado custaria US$ 2/mês e não é necessário |
-| Volume persistente | US$ 0,15/GB/mês | US$ 0 — o estado fica no Neon, a máquina é sem disco |
-| Taxa de plano | não existe | US$ 0 |
-| Neon Free, `aws-sa-east-1` | grátis até 1 GB por projeto e 100 CU-h/mês | US$ 0 |
-| **Total** | | **~US$ 2,19 a 2,30/mês** |
+| Item | Preço | Medido no app | Custo |
+| --- | --- | --- | --- |
+| Máquina `shared-cpu-1x`, 256 MB, sempre ligada | US$ 2,19/mês | 1 máquina em `gru` | **US$ 2,19** |
+| IPv4 | compartilhado é grátis; dedicado custa US$ 2/mês | `fly ips list`: v4 **compartilhado** | US$ 0 |
+| IPv6 | grátis | v6 dedicado | US$ 0 |
+| Volume persistente | US$ 0,15/GB/mês | `fly volumes list`: nenhum — o estado fica no Neon | US$ 0 |
+| Transferência de saída, América do Sul | US$ 0,04/GB (entrada é grátis) | um usuário, eventos de poucos KB | centavos |
+| Taxa de plano | não existe | — | US$ 0 |
+| Neon Free, `aws-sa-east-1` | grátis até 1 GB por projeto e 100 CU-h/mês | 1 banco, uma migração aplicada | US$ 0 |
+| **Total** | | | **~US$ 2,19/mês** |
 
-Folga para 512 MB, se 256 MB apertar com Node mais Better Auth: **US$ 3,69/mês**. É daí que sai o
-teto de US$ 3 — vale medir o consumo real da máquina na primeira semana antes de decidir.
+Ficou abaixo da faixa de US$ 2 a 3 que o Ricardo pediu para orçar, porque nada além da máquina
+gera cobrança: sem IPv4 dedicado, sem volume e com o banco fora do Fly.
+
+Folga para 512 MB, se 256 MB apertar: **US$ 3,69/mês**. Vale medir o consumo real da máquina na
+primeira semana antes de decidir.
+
+### O que mantém o Neon de graça
+
+As 100 CU-h/mês do plano Free só bastam porque **nada consulta o banco em repouso**. A sonda de
+saúde do Fly, a cada 30 s, aponta para `/api/live`, que não abre conexão. Se ela apontasse para
+`/api/health`, que consulta o banco, a compute do Neon nunca suspenderia: seriam cerca de 180
+CU-h/mês contra as 100 gratuitas, e o plano Free estouraria por causa da própria sonda.
+
+É uma armadilha fácil de cair e difícil de perceber — a conta chega no fim do mês, não no deploy.
+Quem mexer no health check depois precisa saber disso.
 
 Fora do orçamento, de propósito: a camada paga do Neon (Launch, a partir de US$ 0,106/CU-h), que
-só entra se o limite de CU-h do Free começar a doer; e domínio próprio, que ainda não foi decidido.
+só entra se o limite de CU-h começar a doer; e domínio próprio, que ainda não foi decidido.
 
 ## Riscos registrados
 
@@ -111,25 +124,36 @@ só entra se o limite de CU-h do Free começar a doer; e domínio próprio, que 
 | O plano Free do Fly é recente (23/11/2026) e já foi retirado das contas novas uma vez, em 2024 | A fatura pode ser maior que o esperado | O orçamento já assume conta pagante, então não há surpresa a absorver; acompanhar o painel no primeiro mês |
 | 256 MB podem apertar com Node mais Better Auth | Máquina reiniciando por falta de memória | Medir na primeira semana; subir para 512 MB custa US$ 1,50/mês a mais |
 | A máquina fica sempre ligada por causa do agendador | Custo fixo mesmo sem uso | Consciente: é o preço de manter o lembrete no processo da API, e são US$ 2,19/mês |
+| Apontar o health check do Fly para `/api/health` manteria o Neon acordado | ~180 CU-h/mês contra as 100 gratuitas; o plano Free estoura pela própria sonda | A sonda usa `/api/live`, que não toca no banco. Está comentado no `fly.toml` e no código |
+| `fly deploy` sem `--ha=false` cria uma segunda máquina | Dois agendadores disparando o mesmo lembrete, e o dobro do custo | O workflow de release passa `--ha=false`; aconteceu no primeiro deploy e foi corrigido com `fly scale count 1` |
 | Servir arquivos estáticos pelo Node é mais lento que um CDN | Primeiro carregamento um pouco mais lento | O T15 põe a interface no cache do service worker; medir no Lighthouse do CA11 |
 | Uma máquina só, sem redundância | Queda derruba a sincronização | O app continua funcionando offline; a fila de envio drena quando a API volta |
 
 **Plano B**, se o deploy no Fly travar: Railway Hobby a US$ 5/mês com a API e o Postgres no mesmo
 projeto, mantendo a interface servida pelo processo da API.
 
-## O que depende do Ricardo
+## Como publicar
 
-A decisão está tomada, mas nada foi executado: o deploy é pendência do T1 até as contas existirem.
+O deploy sai da `main` pelo workflow `.github/workflows/release.yml`, ou à mão com
+`fly deploy --remote-only --ha=false`. O `--ha=false` não é opcional: sem ele o Fly cria uma segunda
+máquina e passam a existir dois agendadores.
 
-1. Criar a conta no **Fly.io** e adicionar cartão.
-2. Criar a conta no **Neon** e um projeto Postgres na região **`aws-sa-east-1`** (São Paulo).
-3. Rodar o `fly launch` inicial, escolhendo a região **`gru`** (São Paulo).
-4. Guardar `DATABASE_URL` e o segredo de sessão como segredos do Fly, e o token de deploy
-   (`FLY_API_TOKEN`) como segredo do GitHub.
+Segredos no Fly (`fly secrets list -a pulse-ricardo`):
 
-Com isso pronto, eu preparo `fly.toml` (com `min_machines_running = 1`), `Dockerfile`, o
-`serveStatic` na API e o workflow de release, e confiro os preços de novo antes do primeiro deploy
-— plano gratuito muda sem aviso, e esta página já mudou duas vezes em dois anos.
+- `DATABASE_URL` — endpoint **pooled** do Neon (host com `-pooler`), usado pelo app.
+- `DATABASE_URL_DIRECT` — endpoint **direto**, usado só pelo `release_command`. O pooled passa por
+  PgBouncer, que não aceita os comandos de nível de sessão que DDL precisa.
+
+### Pendência
+
+`FLY_API_TOKEN` ainda não está no repositório, então o workflow de release termina verde sem
+publicar nada. Para ligar o deploy automático:
+
+```sh
+fly tokens create deploy -a pulse-ricardo | tr -d '\n' | gh secret set FLY_API_TOKEN --repo albuquerques/Pulse
+```
+
+O token tem escopo de um app só, não da org.
 
 ## Fontes
 

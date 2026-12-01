@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits rather than racing the release
+# command that runs migrations.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      # The secrets context is not available in a job-level `if`, so the guard
+      # lives in a step: without FLY_API_TOKEN the job ends green instead of
+      # failing every push to main.
+      - name: Is a deploy token configured?
+        id: gate
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -n "${FLY_API_TOKEN:-}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FLY_API_TOKEN is not set; skipping the deploy."
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.gate.outputs.ready == 'true'
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: steps.gate.outputs.ready == 'true'
+
+      # --ha=false on purpose: Fly otherwise adds a second machine for high
+      # availability, and the scheduler is meant to run on exactly one.
+      - name: Deploy
+        if: steps.gate.outputs.ready == 'true'
+        run: flyctl deploy --remote-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      - name: Prove the release is live
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          url="https://pulse-ricardo.fly.dev"
+          for i in $(seq 1 10); do
+            if curl -fsS --max-time 10 "$url/api/health" | tee /tmp/health.json | grep -q '"db":"ok"'; then
+              echo "health ok:"; cat /tmp/health.json
+              curl -fsS --max-time 10 -o /dev/null -w 'home status=%{http_code}\n' "$url/"
+              exit 0
+            fi
+            echo "attempt $i failed, retrying"; sleep 6
+          done
+          echo "the release never answered with a healthy database"; exit 1
