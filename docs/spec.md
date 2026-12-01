@@ -31,7 +31,7 @@ Achado principal: nenhuma das sync engines do plano original cumpre "offline com
 | Better Auth | Série 1.6 estável (1.6.25); 1.7 em release candidate. | https://releases.sh/better-auth/overview |
 | Rive (React) | `@rive-app/react-canvas` com `useStateMachineInput` para entradas numéricas. No plano gratuito, a exportação traz uma tela de abertura do Rive. | https://rive.app/docs/runtimes/react/inputs · https://rive.app/docs/editor/exporting |
 
-**Em aberto:** versões de React, Drizzle, Vitest, Motion e do plugin de PWA (conferir no T1); hospedagem da API e do Postgres; suporte a Web Push no iPhone.
+**Em aberto:** suporte a Web Push no iPhone. *(Versões e hospedagem foram resolvidas no T1, em 01/12/2026.)*
 
 ## Protótipo (T0)
 
@@ -190,7 +190,7 @@ então o instalador recusa pacote recém-publicado — não depende de quem inst
 | Animação | Motion 14.12.0; `@rive-app/react-canvas` 4.39.0 (RF22) | confirmadas; instaladas no T19 e T21 |
 | Dados locais | Dexie | 4.4.7; usar `liveQuery` |
 | API | Hono | 4.13.18 (`@hono/node-server` 2.1.7; não usar a v5 pré) |
-| Auth | Better Auth | **a spec dizia 1.6.x; a série publicada é 1.7.x (1.7.21). Decidir antes do T4** |
+| Auth | Better Auth | **1.7.25** (série 1.7.x; ver a nota abaixo). Instalada no T4 |
 | Banco | Postgres 18; Drizzle | `drizzle-orm` 0.45.4 e `drizzle-kit` 0.31.11 confirmadas; instaladas no T4 |
 | PWA | `vite-plugin-pwa` 2.0.0; `web-push` 4.0.0 | confirmadas; instaladas no T15 e T17 |
 | Testes | Vitest 5.1.0; Playwright 1.65.0 | instaladas no T1 |
@@ -199,9 +199,28 @@ O `prototype/` ficou congelado com as versões do T0 (Hono 4.13.22, `@hono/node-
 Playwright 1.65.1, `@types/node` 26.6.10) e está fora do workspace, do lint e da CI. Duas delas
 foram publicadas no mesmo dia em que o T0 rodou, o que a trava de idade agora impede.
 
-**Hospedagem:** comparada em `docs/decisoes/hospedagem.md`. Recomendação do T1: Fly.io servindo a
-interface pelo próprio processo da API (mesma origem para `/api` sem proxy) e Postgres no Neon
-Free. Aguardando a aprovação do Ricardo antes de criar conta ou fazer deploy.
+**Better Auth 1.6.x → 1.7.x (confirmado em 01/12/2026).** A spec fixava 1.6.x. A 1.7.0 saiu em
+18/08/2026 e a série 1.7 é a estável atual (1.7.29 em 28/11); a 1.6 ainda recebe correções
+(1.6.35 em 19/11), e a 1.8 está em beta, que a spec proíbe. Fica **1.7.25**, a última publicada
+há mais de duas semanas.
+
+As mudanças incompatíveis da 1.7.0 não nos custam nada, porque o T4 ainda não começou: não há
+migração a fazer, é só começar na série nova. Elas estão todas em território que o Pulse não usa —
+identidade de conta passou a ser a tupla `(issuer, accountId)`, o plugin de MCP virou pacote
+separado, SCIM desacoplou de organizações, contas do Microsoft Entra passaram a ser identificadas
+pelo `oid`, e `experimental.database.joins` virou `advanced.database.joins`. O MVP usa cadastro e
+login por e-mail e senha com sessão por cookie, um usuário por conta (RF01), sem OAuth, sem SAML,
+sem SCIM. A única linha que merece atenção no T4 é a de `database.joins`, se formos ligá-la.
+
+Novidades da 1.7 que podem servir depois: OAuth Device Authorization Grant (RFC 8628), tokens
+DPoP (RFC 9449) e logout por canal de retorno no OIDC. Nada disso está no escopo do MVP.
+
+**Hospedagem (aprovada em 01/12/2026).** Fly.io na região `gru` servindo a interface pelo próprio
+processo da API — mesma origem para `/api`, sem proxy — com uma máquina sempre ligada
+(`min_machines_running = 1`, porque o agendador do Web Push roda nesse processo), e Postgres no
+Neon Free em `aws-sa-east-1`. Custo orçado sem cota grátis: ~US$ 2 a 3 por mês. Comparação,
+custo detalhado e riscos em `docs/decisoes/hospedagem.md`. O deploy em si é pendência do T1: falta
+criar as contas.
 
 ## 6. Decisões técnicas e alternativas descartadas
 
@@ -255,7 +274,7 @@ Free. Aguardando a aprovação do Ricardo antes de criar conta ou fazer deploy.
 
 **Perguntas abertas**
 
-1. **Hospedagem da API e do Postgres:** decidida no T1, comparando os planos gratuitos ou baratos de Railway, Fly.io e Neon.
+1. **Hospedagem da API e do Postgres:** *(decidida no T1, em 01/12/2026)* Fly.io em `gru` com uma máquina sempre ligada e Neon Free em `aws-sa-east-1`, ~US$ 2 a 3/mês. Detalhes em `docs/decisoes/hospedagem.md`. Falta só criar as contas e publicar.
 2. **IA que revisa os PRs:** em aberto; o Ricardo responde depois.
 3. **Idioma da conta demo:** só pt-BR no MVP. *(decidido)*
 

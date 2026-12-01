@@ -1,10 +1,24 @@
 # Hospedagem do Pulse
 
-**Status:** recomendação do T1, aguardando aprovação. Nenhuma conta foi criada e nada foi
-publicado. Pesquisa feita em 26/11/2026.
+**Status: aprovada pelo Ricardo em 01/12/2026, com ajustes.** Nenhuma conta foi criada e nada foi
+publicado ainda — o deploy é pendência do T1 e depende das contas. Pesquisa de preços de
+26/11/2026, custos revisados em 01/12/2026.
 
-**Recomendação: Fly.io servindo a interface pelo próprio processo da API, com o Postgres no Neon
-Free.** Custo esperado: **US$ 0 a 2 por mês**.
+**Decisão: Fly.io servindo a interface pelo próprio processo da API, com o Postgres no Neon Free.**
+
+| Ajuste aprovado | Valor |
+| --- | --- |
+| Região do Fly | `gru` (São Paulo) |
+| Máquinas | **1, sempre ligada** (`min_machines_running = 1`) |
+| Região do Neon | `aws-sa-east-1` (São Paulo) |
+| Custo esperado | **US$ 2 a 3 por mês** |
+
+A máquina fica sempre ligada de propósito: o agendador do Web Push (RF19 e RF02) roda dentro do
+processo da API, e uma máquina que dorme não dispara lembrete na hora. Isso troca o auto-stop por
+um custo fixo pequeno — é o que a decisão de manter o job no processo custa, e é consciente.
+
+As duas regiões em São Paulo deixam a API e o banco no mesmo lugar: a latência de cada consulta
+cai e a transferência entre regiões sai da conta.
 
 ## O que precisa ser hospedado
 
@@ -28,7 +42,7 @@ acordar, e suporte a job agendado.
 
 | Opção | Papel | Custo no uso do MVP | Dorme? | Job agendado | Mesma origem para `/api` |
 | --- | --- | --- | --- | --- | --- |
-| **Fly.io** | API + interface | `shared-cpu-1x` 256 MB a **US$ 2,19/mês**, dentro dos **US$ 5/mês** de uso do plano Free (com cartão; sem cartão são US$ 1 de crédito e até 3 máquinas) | Só se o auto-stop for ligado | No próprio processo Node, que é persistente | **Nativo**: um domínio só, sem proxy |
+| **Fly.io** | API + interface | `shared-cpu-1x` 256 MB sempre ligada a **US$ 2,19/mês**, mais transferência de saída. Orçado **sem** cota grátis (ver "Custo real") | Não, por decisão: `min_machines_running = 1` | No próprio processo Node, que é persistente | **Nativo**: um domínio só, sem proxy |
 | **Railway** | API + Postgres | Hobby a **US$ 5/mês** com US$ 5 de crédito de uso; o plano Free dá US$ 1/mês | **O Free dorme** em 5 a 10 min sem tráfego e acorda na requisição seguinte; Hobby e Pro ficam sempre de pé | O cron da plataforma exige um processo que **encerra**, então não serve para a API; o job fica dentro do processo | Precisa de domínio próprio e roteamento configurado |
 | **Neon** | Postgres | Free: 1 GB por projeto, 20 GB na conta, 100 CU-h/mês. Pago (Launch) a US$ 0,106/CU-h | **Suspende em 5 min** e isso **não pode ser desligado** no Free; religa em centenas de milissegundos | — | — |
 | **Cloudflare Pages** | Interface | Free | Não | — | **Não resolve**: o `_redirects` só faz proxy para caminhos do próprio site, não para origem externa. Exigiria uma Pages Function ou um Worker |
@@ -46,8 +60,8 @@ O custo é não ter CDN na frente dos arquivos. A decisão D5 da spec já diz qu
 login e não tem SEO, e o T15 vai colocar um service worker que serve a interface do cache local.
 Para um MVP de portfólio com um usuário, não há o que ganhar com CDN aqui.
 
-**2. O custo fica perto de zero.** Uma máquina `shared-cpu-1x` de 256 MB custa US$ 2,19/mês contra
-os US$ 5/mês de uso que o plano Free cobre, e o Postgres sai da conta por ficar no Neon.
+**2. O custo é baixo e previsível.** US$ 2 a 3 por mês, detalhado na seção "Custo real" abaixo. O
+Postgres sai da conta por ficar no Neon Free.
 
 **3. O job agendado mora no processo da API**, que é persistente e sempre de pé. Nenhuma das outras
 opções faz isso melhor: o cron do Railway precisa de um processo que encerra — incompatível com um
@@ -66,12 +80,37 @@ atende um lembrete com horário configurável.
   o Hobby a US$ 5/mês é mais caro que o Fly para o mesmo resultado.
 - **Postgres no Railway**: junta banco e API no mesmo orçamento de crédito; o Neon Free sai de graça.
 
+## Custo real
+
+Orçado **sem contar cota grátis**: o Fly tirou a cota permanente das contas novas em 2024, e
+embora a página de preços volte a anunciar um plano Free com US$ 5 de uso por mês a partir de
+23/11/2026, é recente e não dá para contar com ele. Então o número abaixo assume conta pagante
+desde o primeiro dia. Se a cota valer para a conta nova, a fatura cai — é upside, não premissa.
+
+| Item | Preço | No MVP |
+| --- | --- | --- |
+| `shared-cpu-1x`, 256 MB, sempre ligada | US$ 2,19/mês | US$ 2,19 |
+| Transferência de saída, América do Sul | US$ 0,04/GB (entrada é grátis) | centavos: um usuário e eventos de poucos KB |
+| IPv4 compartilhado | grátis | US$ 0 — o dedicado custaria US$ 2/mês e não é necessário |
+| Volume persistente | US$ 0,15/GB/mês | US$ 0 — o estado fica no Neon, a máquina é sem disco |
+| Taxa de plano | não existe | US$ 0 |
+| Neon Free, `aws-sa-east-1` | grátis até 1 GB por projeto e 100 CU-h/mês | US$ 0 |
+| **Total** | | **~US$ 2,19 a 2,30/mês** |
+
+Folga para 512 MB, se 256 MB apertar com Node mais Better Auth: **US$ 3,69/mês**. É daí que sai o
+teto de US$ 3 — vale medir o consumo real da máquina na primeira semana antes de decidir.
+
+Fora do orçamento, de propósito: a camada paga do Neon (Launch, a partir de US$ 0,106/CU-h), que
+só entra se o limite de CU-h do Free começar a doer; e domínio próprio, que ainda não foi decidido.
+
 ## Riscos registrados
 
 | Risco | Efeito | Plano |
 | --- | --- | --- |
 | O Neon Free suspende em 5 min e não dá para desligar | O primeiro `push` depois de uma pausa paga algumas centenas de milissegundos | Aceitável: nada na interface espera o servidor (regra 6 da arquitetura). Se incomodar, o Launch custa a partir de US$ 0,106/CU-h |
-| Os US$ 5/mês de uso do Fly são política de plano, não contrato | A conta pode passar a cobrar | Acompanhar o painel no primeiro mês; o teto é baixo (US$ 2,19) |
+| O plano Free do Fly é recente (23/11/2026) e já foi retirado das contas novas uma vez, em 2024 | A fatura pode ser maior que o esperado | O orçamento já assume conta pagante, então não há surpresa a absorver; acompanhar o painel no primeiro mês |
+| 256 MB podem apertar com Node mais Better Auth | Máquina reiniciando por falta de memória | Medir na primeira semana; subir para 512 MB custa US$ 1,50/mês a mais |
+| A máquina fica sempre ligada por causa do agendador | Custo fixo mesmo sem uso | Consciente: é o preço de manter o lembrete no processo da API, e são US$ 2,19/mês |
 | Servir arquivos estáticos pelo Node é mais lento que um CDN | Primeiro carregamento um pouco mais lento | O T15 põe a interface no cache do service worker; medir no Lighthouse do CA11 |
 | Uma máquina só, sem redundância | Queda derruba a sincronização | O app continua funcionando offline; a fila de envio drena quando a API volta |
 
@@ -80,15 +119,17 @@ projeto, mantendo a interface servida pelo processo da API.
 
 ## O que depende do Ricardo
 
-Nada foi feito ainda. Depois da aprovação:
+A decisão está tomada, mas nada foi executado: o deploy é pendência do T1 até as contas existirem.
 
-1. Criar a conta no Fly.io e adicionar cartão (é o que libera os US$ 5/mês de uso).
-2. Criar a conta no Neon e um projeto Postgres.
-3. Rodar o `fly launch` inicial, que cria o app e escolhe a região (`gru`, São Paulo).
-4. Guardar `DATABASE_URL` e o segredo de sessão como segredos do Fly, e o token de deploy como
-   segredo do GitHub.
+1. Criar a conta no **Fly.io** e adicionar cartão.
+2. Criar a conta no **Neon** e um projeto Postgres na região **`aws-sa-east-1`** (São Paulo).
+3. Rodar o `fly launch` inicial, escolhendo a região **`gru`** (São Paulo).
+4. Guardar `DATABASE_URL` e o segredo de sessão como segredos do Fly, e o token de deploy
+   (`FLY_API_TOKEN`) como segredo do GitHub.
 
-Eu preparo `fly.toml`, `Dockerfile`, o `serveStatic` na API e o workflow de release depois disso.
+Com isso pronto, eu preparo `fly.toml` (com `min_machines_running = 1`), `Dockerfile`, o
+`serveStatic` na API e o workflow de release, e confiro os preços de novo antes do primeiro deploy
+— plano gratuito muda sem aviso, e esta página já mudou duas vezes em dois anos.
 
 ## Fontes
 
@@ -99,3 +140,5 @@ Eu preparo `fly.toml`, `Dockerfile`, o `serveStatic` na API e o workflow de rele
 - [Netlify — rewrites e proxies](https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/)
 - [Cloudflare Pages — redirects](https://developers.cloudflare.com/pages/configuration/redirects/)
 - [Vercel — uso e preço de cron jobs](https://vercel.com/docs/cron-jobs/usage-and-pricing)
+- [Fly.io — auto-stop e auto-start de máquinas](https://docs.fly.io/launch/autostop-autostart/)
+- [Neon — regiões](https://neon.com/docs/introduction/regions)
